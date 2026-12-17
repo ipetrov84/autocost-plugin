@@ -1,0 +1,3 @@
+# The vehicle database is published only as part of the release archives (too large for the repository history)
+autocost/data/*.sqlite
+autocost/data/*.sqlite-*
