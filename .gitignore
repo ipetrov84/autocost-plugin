@@ -1,3 +1,20 @@
-# The vehicle database is published only as part of the release archives (too large for the repository history)
+# The vehicle database is published only in the release archives (too large for the repository history)
 autocost/data/*.sqlite
 autocost/data/*.sqlite-*
+autocost/data/runtime/
+# Never commit secrets, local settings, backups, logs or build output
+.env
+.env.*
+*.local.php
+config.local.php
+*.pem
+*.key
+*.bak
+*.old
+*.orig
+*.swp
+*.log
+*.tmp
+*.zip
+.DS_Store
+Thumbs.db

@@ -10,8 +10,9 @@ catch (Throwable $e) { error_log($e->getMessage()); $rows = []; }
 <p>Данните за автомобилите идват от официални и отворени бази. Стойностите за разход са официални типово-одобрени или етикетни стойности (WLTP, NEDC, EPA, NRCan), освен когато изрично са отбелязани като оценка. / Vehicle data come from official and open databases; consumption values are official type-approval or label values unless marked as an estimate.</p>
 <ul><?php foreach ($rows as $r): ?>
 <li><strong><?= h($r['source_name']) ?></strong><br><?= h($r['attribution_text']) ?><br>
-<small>Лиценз / Licence: <?php if ($r['license_url']): ?><a href="<?= h($r['license_url']) ?>" rel="noopener"><?= h($r['license']) ?></a><?php else: ?><?= h($r['license']) ?><?php endif; ?>
-<?php if ($r['official_url']): ?> · <a href="<?= h($r['official_url']) ?>" rel="noopener">source</a><?php endif; ?></small></li>
+<?php $lu = ac_safe_url($r['license_url']); $ou = ac_safe_url($r['official_url']);   /* only plain https:// links become clickable */ ?>
+<small>Лиценз / Licence: <?php if ($lu): ?><a href="<?= h($lu) ?>" rel="noopener noreferrer"><?= h($r['license']) ?></a><?php else: ?><?= h($r['license']) ?><?php endif; ?>
+<?php if ($ou): ?> · <a href="<?= h($ou) ?>" rel="noopener noreferrer">source</a><?php elseif ($r['official_url']): ?> · <?= h($r['official_url']) ?><?php endif; ?></small></li>
 <?php endforeach; ?></ul>
 <p><small>Contains public sector information licensed under the Open Government Licence v3.0 (UK) and the Open Government Licence – Canada. EEA data © European Union, CC BY 4.0. RDW Open Data CC0. U.S. EPA data is a U.S. Government work.</small></p>
 </body></html>

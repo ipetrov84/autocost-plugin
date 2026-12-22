@@ -1,7 +1,5 @@
 <?php
-// AutoCost Plugin 1.0.0 – configuration (optional; the defaults work as they are).
-define('AUTOCOST_PLUGIN_VERSION', '1.0.0');
-
+// AutoCost Plugin 1.0.1 – configuration (optional; the defaults work as they are).
 // Catalogue database. Keep it in data/ (protected by data/.htaccess on Apache/LiteSpeed and data/web.config on IIS)
 // or move it outside the public folder and set the path here or in the AUTOCOST_DB environment variable.
 define('AUTOCOST_DB', getenv('AUTOCOST_DB') ?: __DIR__ . '/data/autocost_web.sqlite');
@@ -13,6 +11,10 @@ const AUTOCOST_PREVIEW = false;
 // The catalogue API answers only pages of the same website. If the widget must run on another of your domains,
 // list it here with its scheme, e.g. ['https://www.example.com']. Requests from any other website are refused.
 const AUTOCOST_ALLOW_ORIGINS = [];
+
+// Requests to the catalogue per visitor: [per minute, per 5 seconds]. A normal visit needs far less; above the limit the
+// API answers 429 for a moment. [0, 0] switches the limit off (e.g. when your server or CDN already limits requests).
+const AUTOCOST_RATE_LIMIT = [120, 25];
 
 // Default values of the calculator for every visitor. Each one can also be set per page with a data-* attribute
 // (see readme.txt); a visitor's own changes are remembered in their browser.

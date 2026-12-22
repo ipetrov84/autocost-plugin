@@ -12,17 +12,18 @@ Made by [Ivaylo Petrov – ipetrov.eu](https://ipetrov.eu/) · Code under the [M
 
 ## Download
 
-**➜ [Latest release](https://github.com/ipetrov84/autocost-plugin/releases/latest)** – download
-`AutoCost-Plugin-<version>.zip`. It contains everything, including the vehicle database
-(`autocost/data/autocost_web.sqlite`, ~46 MB), which is kept only in the releases and not in this repository.
+**➜ [Releases](https://github.com/ipetrov84/autocost-plugin/releases)** – download `autocost-plugin-<version>.zip`.
+It contains everything, including the vehicle database (`autocost/data/autocost_web.sqlite`, ~46 MB), which is kept
+only in the releases and not in this repository. The SHA-256 checksums of the archives and of the database are in
+[version.json](version.json) – compare them before uploading.
 
-`AutoCost-Plugin-TestSite-<version>.zip` is a small two-page test website with a settings page that writes the
+`autocost-plugin-<version>-testsite.zip` is a small two-page test website with a settings page that writes the
 embed code for you (theme, language, 19 colour ports, fuel and charging prices).
 
 ## Requirements
 
-PHP 8.0 or newer with the `pdo_sqlite` extension (available on almost every web host). Nothing else – no database
-server, no build step, no cookies, no tracking.
+PHP with the `pdo_sqlite` extension (available on almost every web host). It runs on PHP 8.0, but use a version that
+still receives security fixes – PHP 8.3 or newer. Nothing else – no database server, no build step, no cookies, no tracking.
 
 ## Install
 
@@ -58,8 +59,9 @@ remembered in their browser.
 ## Updating
 
 Open `https://your-site/autocost/ver.php` – it shows your installed plug-in and database version and the newest
-ones published here. If only the database is new, replace just `autocost/data/autocost_web.sqlite`; otherwise
-upload the whole folder **except `config.php`**, so your settings are kept.
+ones published here, with the SHA-256 checksums of the release. If only the database is new, replace just
+`autocost/data/autocost_web.sqlite`; otherwise upload the whole folder **except `config.php`**, so your settings are
+kept (the version number lives in `version.php`, which is replaced with every update).
 
 ## Data sources
 
@@ -75,11 +77,18 @@ attribution, so keep the "Sources & licences" link (`autocost/sources.php`) reac
 
 ## Security
 
-- `api.php` answers only pages of the same website; requests from other websites and opening it directly in the
-  browser are refused. Another domain of yours can be allowed in `AUTOCOST_ALLOW_ORIGINS` (`config.php`).
-- The database is read-only and protected from download by `.htaccess` (Apache / LiteSpeed) and `web.config` (IIS).
-  On **nginx** add `location ~ /autocost/data/ { deny all; }`. Check that
+- `api.php` is a public, read-only catalogue – no secrets and no visitor data. It answers pages of the same website;
+  requests from other websites and opening it directly in the browser are refused. Another domain of yours can be
+  allowed in `AUTOCOST_ALLOW_ORIGINS` (`config.php`).
+- Non-browser clients cannot be stopped completely, so every visitor has a request limit:
+  `AUTOCOST_RATE_LIMIT = [120, 25]` (per minute / per 5 seconds); above it the API answers `429`.
+- The database is opened read-only and protected from download by `.htaccess` (Apache / LiteSpeed) and `web.config`
+  (IIS). Safest: keep it outside the public folder and set `AUTOCOST_DB`. On **nginx** add
+  `location ~ /autocost/(data/|common\.php|config\.php|guard\.php|version\.php|\.) { deny all; }` and check that
   `https://your-site/autocost/data/autocost_web.sqlite` returns 403 or 404.
+- `ver.php` reads only `version.json` of this repository, checks every field and builds the download link itself;
+  it never installs anything.
+- Found a security problem? Please open an issue without exploit details, or write via [ipetrov.eu](https://ipetrov.eu/).
 
 ---
 
@@ -89,11 +98,11 @@ attribution, so keep the "Sources & licences" link (`autocost/sources.php`) reac
 LPG, CNG, E85 или електромобил – с официални данни за разхода на около 57 000 модификации. Показва разходите на
 месец, на година и за целия период, икономията и момента на изплащане.
 
-**Изтегляне:** [последното издание](https://github.com/ipetrov84/autocost-plugin/releases/latest) –
-`AutoCost-Plugin-<версия>.zip` съдържа всичко, включително базата с автомобилите (~46 MB). Базата се държи само в
-изданията, не в това хранилище.
+**Изтегляне:** [изданията](https://github.com/ipetrov84/autocost-plugin/releases) – `autocost-plugin-<версия>.zip`
+съдържа всичко, включително базата с автомобилите (~46 MB). Базата се държи само в изданията, не в това хранилище.
+Контролните суми SHA-256 са във [version.json](version.json).
 
-**Изисквания:** PHP 8.0+ с `pdo_sqlite`. Нищо друго.
+**Изисквания:** PHP с `pdo_sqlite`. Работи от PHP 8.0, но ползвайте поддържана версия – 8.3 или по-нова.
 
 **Инсталация:** качете папката `autocost` в сайта (напр. `public_html/autocost/`) и поставете в страницата:
 

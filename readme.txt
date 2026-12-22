@@ -1,4 +1,4 @@
-AutoCost Plugin 1.0.0 (2026-12-17)
+AutoCost Plugin 1.0.1 (2026-12-22)
 =================================================================
 Running-cost calculator for websites: compares two cars (petrol, diesel, hybrid, plug-in hybrid,
 LPG, CNG or electric) with official consumption data for ~57,000 vehicle variants.
@@ -8,7 +8,8 @@ Author: Ivaylo Petrov – https://ipetrov.eu/  ·  Licence: MIT (code); data: se
 БЪЛГАРСКИ
 -----------------------------------------------------------------
 ИЗИСКВАНИЯ
-  PHP 8.0+ с разширението pdo_sqlite (има го на почти всеки хостинг). Нищо друго.
+  PHP с разширението pdo_sqlite (има го на почти всеки хостинг). Работи от PHP 8.0, но ползвайте версия, която
+  още получава поправки за сигурност – PHP 8.3 или по-нова. Нищо друго.
 
 ИНСТАЛАЦИЯ
   1. Качете папката "autocost" в сайта си, например в корена:  public_html/autocost/
@@ -76,16 +77,26 @@ Author: Ivaylo Petrov – https://ipetrov.eu/  ·  Licence: MIT (code); data: se
          data-button-bg="#c8102e" data-button-text="#ffffff" data-car-a="#1d4ed8" data-car-b="#c8102e"
          data-font="inherit" data-radius="8" data-title="0" data-petrol-price="1.45"></div>
 
-ОБНОВЯВАНЕ НА ДАННИТЕ
+ОБНОВЯВАНЕ
   Коя версия имате и има ли по-нова: отворете https://вашият-сайт/autocost/ver.php
-  Сменете само файла autocost/data/autocost_web.sqlite с новия. Настройките ви не се пипат.
+  Изтеглете изданието от GitHub и сравнете SHA-256 сумата на архива с показаната в ver.php.
+  - Нова е само базата: сменете само autocost/data/autocost_web.sqlite.
+  - Нов е и кодът: качете всички файлове от папката autocost БЕЗ config.php (там са вашите настройки).
+    Номерът на версията е във version.php, който се сменя с всяко обновяване.
 
 СИГУРНОСТ
   Базата е само за четене и е защитена от директно изтегляне (data/.htaccess за Apache/LiteSpeed,
-  data/web.config за IIS). На nginx добавете:  location ~ /autocost/data/ { deny all; }
+  data/web.config за IIS). Най-сигурно: преместете базата извън публичната папка и задайте пътя ѝ
+  в AUTOCOST_DB (config.php или променлива на средата).
+  На nginx .htaccess не работи – добавете:
+      location ~ /autocost/(data/|common\.php|config\.php|guard\.php|version\.php|\.) { deny all; }
   Plug-in версията няма администрация, пароли, бисквитки и не събира статистика.
-  API-то (api.php) отговаря само на страници от същия сайт: заявки от други сайтове и директно
-  отваряне в браузъра се отказват. Друг ваш домейн се разрешава в AUTOCOST_ALLOW_ORIGINS (config.php).
+  API-то (api.php) е публичен каталог само за четене. Отговаря на страници от същия сайт: заявки от други
+  сайтове и директно отваряне в браузъра се отказват. Друг ваш домейн се разрешава в AUTOCOST_ALLOW_ORIGINS.
+  Програми (не браузъри) не могат да бъдат спрени напълно – затова има лимит на заявките на посетител:
+  AUTOCOST_RATE_LIMIT = [120, 25] (на минута / на 5 секунди) в config.php; над него API-то отговаря 429.
+  Лимитът и проверката за версии пазят малки служебни файлове в autocost/data/runtime/ (ако PHP може да пише
+  там), иначе в отделна папка на тази инсталация във временната папка на сървъра.
   Проверка: https://вашият-сайт/autocost/data/autocost_web.sqlite трябва да дава 403 или 404.
 
 МОЛБА
@@ -96,7 +107,8 @@ Author: Ivaylo Petrov – https://ipetrov.eu/  ·  Licence: MIT (code); data: se
 ENGLISH
 -----------------------------------------------------------------
 REQUIREMENTS
-  PHP 8.0+ with the pdo_sqlite extension (available on almost every host). Nothing else.
+  PHP with the pdo_sqlite extension (available on almost every host). It runs on PHP 8.0, but use a version that
+  still gets security fixes – PHP 8.3 or newer. Nothing else.
 
 INSTALLATION
   1. Upload the "autocost" folder to your website, e.g. to the root:  public_html/autocost/
@@ -159,16 +171,26 @@ OPTIONS (attributes of <div id="autocost">, all optional)
   Visitors can change everything; their own values are remembered in their browser. When you change a
   price (here or in config.php), the new price also reaches visitors who have been here before.
 
-UPDATING THE DATA
+UPDATING
   Which version you have and whether a newer one exists: open https://your-site/autocost/ver.php
-  Replace only autocost/data/autocost_web.sqlite with the new file. Your settings are kept.
+  Download the release from GitHub and compare the archive's SHA-256 checksum with the one ver.php shows.
+  - Only the database is new: replace just autocost/data/autocost_web.sqlite.
+  - The code is new too: upload all files of the autocost folder EXCEPT config.php (it holds your settings).
+    The version number is in version.php, which is replaced with every update.
 
 SECURITY
   The database is read-only and protected from direct download (data/.htaccess for Apache/LiteSpeed,
-  data/web.config for IIS). On nginx add:  location ~ /autocost/data/ { deny all; }
+  data/web.config for IIS). Safest: move the database outside the public folder and set its path in
+  AUTOCOST_DB (config.php or an environment variable).
+  On nginx .htaccess does not work – add:
+      location ~ /autocost/(data/|common\.php|config\.php|guard\.php|version\.php|\.) { deny all; }
   The plug-in has no admin area, no passwords, no cookies and collects no statistics.
-  The API (api.php) answers only pages of the same website: requests from other websites and opening it
-  directly in the browser are refused. Another domain of yours can be allowed in AUTOCOST_ALLOW_ORIGINS (config.php).
+  The API (api.php) is a public read-only catalogue. It answers pages of the same website: requests from other
+  websites and opening it directly in the browser are refused. Another domain of yours can be allowed in
+  AUTOCOST_ALLOW_ORIGINS. Programs (not browsers) cannot be stopped completely – so there is a per-visitor limit:
+  AUTOCOST_RATE_LIMIT = [120, 25] (per minute / per 5 seconds) in config.php; above it the API answers 429.
+  The limit and the version check keep small runtime files in autocost/data/runtime/ (when PHP may write there),
+  otherwise in a folder of this installation in the server's temp folder.
   Check: https://your-site/autocost/data/autocost_web.sqlite must give 403 or 404.
 
 A REQUEST

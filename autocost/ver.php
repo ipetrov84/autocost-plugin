@@ -1,21 +1,27 @@
 <?php
-// AutoCost Plugin 1.0.0 – version check: shows the installed version of the plug-in and of its database and the
-// newest ones published on GitHub. Read-only: it changes nothing on the site. GitHub is asked at most once every
-// 6 hours (the answer is kept in the server's temp folder); nothing is sent anywhere else.
+// AutoCost Plugin 1.0.1 – version check: shows the installed version of the plug-in and of its database and the
+// newest ones published on GitHub. Read-only: it changes nothing on the site and installs nothing.
+// GitHub is asked at most once every 6 hours by one request at a time (others use the saved answer); after a failed
+// attempt it waits 5 minutes. The answer is kept in this installation's private folder (data/runtime/). Only the
+// version file of the official repository is read, it is checked field by field, and links are built here, not taken from it.
 declare(strict_types=1);
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/guard.php';
+require_once __DIR__ . '/version.php';
 
-const AUTOCOST_CODE_VERSION = '1.0.0';                 // version of the plug-in files in this folder
-const AUTOCOST_GITHUB_REPO  = 'ipetrov84/autocost-plugin';                  // where new versions are published
-const AUTOCOST_CACHE_SECONDS = 6 * 3600;
+const AUTOCOST_GITHUB_REPO  = 'ipetrov84/autocost-plugin';      // where new versions are published
+const AUTOCOST_CACHE_SECONDS = 6 * 3600;       // how long a successful answer is used
+const AUTOCOST_RETRY_SECONDS = 300;            // pause after a failed attempt
+const AUTOCOST_MANIFEST_MAX  = 65536;          // bytes
 
 header('Content-Type: text/html; charset=utf-8');
 header('X-Robots-Tag: noindex, nofollow');
 header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
 
 $bg = stripos((string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''), 'bg') === 0;
-if (isset($_GET['lang'])) $bg = $_GET['lang'] === 'bg';
+if (isset($_GET['lang']) && is_string($_GET['lang'])) $bg = $_GET['lang'] === 'bg';
 $T = fn(string $b, string $e): string => $bg ? $b : $e;
 $h = fn($s): string => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 
@@ -23,50 +29,102 @@ $h = fn($s): string => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 $dbVersion = null; $dbOk = is_file(AUTOCOST_DB);
 if ($dbOk) {
     try {
-        $d = new PDO('sqlite:' . AUTOCOST_DB, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $d = new PDO('sqlite:' . AUTOCOST_DB, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION] + ac_sqlite_readonly());
         $d->exec('PRAGMA query_only=ON');
-        $dbVersion = $d->query("SELECT value FROM autocost_meta WHERE key = 'database_version'")->fetchColumn() ?: null;
+        $v = $d->query("SELECT value FROM autocost_meta WHERE key = 'database_version'")->fetchColumn();
+        $dbVersion = is_string($v) && preg_match('~^\d{4}\.\d{2}\.\d{2}(\.\d+)?$~', $v) ? $v : null;
     } catch (Throwable $e) { $dbVersion = null; }   // a database older than the version check has no autocost_meta
 }
 
-// ---- newest versions on GitHub (version.json in the repository)
+// ---- newest versions on GitHub (version.json of the main branch)
 function ac_fetch(string $url): ?string {
     $ua = 'AutoCost-Plugin/' . AUTOCOST_CODE_VERSION;
     if (function_exists('curl_init')) {
+        $buf = '';
         $c = curl_init($url);
-        curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3,
-            CURLOPT_TIMEOUT => 6, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_USERAGENT => $ua, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS]);
-        $body = curl_exec($c); $code = (int)curl_getinfo($c, CURLINFO_RESPONSE_CODE); curl_close($c);
-        return ($body !== false && $code === 200) ? (string)$body : null;
+        curl_setopt_array($c, [CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 6, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_USERAGENT => $ua,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_WRITEFUNCTION => function ($ch, $chunk) use (&$buf) {   // stop reading past the size limit
+                $buf .= $chunk; return strlen($buf) > AUTOCOST_MANIFEST_MAX ? 0 : strlen($chunk); }]);
+        $ok = curl_exec($c); $code = (int)curl_getinfo($c, CURLINFO_RESPONSE_CODE); curl_close($c);
+        return ($ok !== false && $code === 200 && strlen($buf) <= AUTOCOST_MANIFEST_MAX) ? $buf : null;
     }
     if (!ini_get('allow_url_fopen')) return null;
-    $ctx = stream_context_create(['http' => ['timeout' => 6, 'user_agent' => $ua, 'ignore_errors' => true]]);
-    $body = @file_get_contents($url, false, $ctx);
+    $ctx = stream_context_create(['http' => ['timeout' => 6, 'user_agent' => $ua, 'ignore_errors' => true, 'follow_location' => 0],
+                                  'ssl' => ['verify_peer' => true, 'verify_peer_name' => true]]);
+    $body = @file_get_contents($url, false, $ctx, 0, AUTOCOST_MANIFEST_MAX + 1);
     $ok = isset($http_response_header[0]) && preg_match('~\s200\s~', $http_response_header[0]);
-    return ($body !== false && $ok) ? $body : null;
+    return ($body !== false && $ok && strlen($body) <= AUTOCOST_MANIFEST_MAX) ? $body : null;
+}
+
+// Only the expected fields, each in its expected form; anything else makes the whole answer invalid.
+function ac_manifest($raw): ?array {
+    $j = is_string($raw) ? json_decode($raw, true) : null;
+    if (!is_array($j) || ($j !== [] && array_keys($j) === range(0, count($j) - 1))) return null;
+    $p = $j['plugin'] ?? null; $db = $j['database'] ?? null; $rel = $j['released'] ?? null;
+    if (!is_string($p) || !preg_match('~^\d{1,3}\.\d{1,3}\.\d{1,3}$~', $p)) return null;
+    if (!is_string($db) || !preg_match('~^\d{4}\.\d{2}\.\d{2}(\.\d{1,3})?$~', $db)) return null;
+    if (!is_string($rel) || !preg_match('~^\d{4}-\d{2}-\d{2}$~', $rel)) return null;
+    $notes = [];
+    foreach (['bg', 'en'] as $l) {
+        $n = $j['notes'][$l] ?? '';
+        $notes[$l] = is_string($n) ? (function_exists('mb_substr') ? mb_substr($n, 0, 4000) : substr($n, 0, 4000)) : '';
+    }
+    $sha = [];
+    foreach (['plugin', 'testsite', 'database'] as $k) {
+        $x = $j['sha256'][$k] ?? null;
+        if (is_string($x) && preg_match('~^[a-f0-9]{64}$~', $x)) $sha[$k] = $x;
+    }
+    return ['plugin' => $p, 'database' => $db, 'released' => $rel, 'notes' => $notes, 'sha256' => $sha];
 }
 
 $repo = AUTOCOST_GITHUB_REPO;
 $repoOk = $repo !== 'OWNER/REPO' && (bool)preg_match('~^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$~', $repo);
-$remote = null; $remoteErr = '';
+$remote = null; $remoteErr = ''; $checked = null;
 if ($repoOk) {
-    $cache = rtrim(sys_get_temp_dir(), '/\\') . '/autocost-ver-' . md5($repo) . '.json';
-    $age = is_file($cache) ? time() - filemtime($cache) : PHP_INT_MAX;
-    // "Check now" is honoured at most once a minute, so the page cannot be used to flood GitHub
-    $want = $age > AUTOCOST_CACHE_SECONDS || (isset($_GET['refresh']) && $age > 60);
-    $raw = $want ? ac_fetch('https://raw.githubusercontent.com/' . $repo . '/HEAD/version.json') : null;
-    if ($raw !== null && is_array(json_decode($raw, true))) @file_put_contents($cache, $raw, LOCK_EX);
-    elseif (is_file($cache)) $raw = (string)file_get_contents($cache);
-    $remote = $raw !== null ? json_decode($raw, true) : null;
-    if (!is_array($remote)) { $remote = null; $remoteErr = $T('Няма връзка с GitHub в момента. Опитайте по-късно.', 'GitHub cannot be reached right now. Please try later.'); }
-    $checked = is_file($cache) ? filemtime($cache) : null;
+    $dir = ac_private_dir();
+    $cacheFile = $dir ? $dir . '/version-check.json' : null;
+    $read = function () use ($cacheFile): ?array {
+        if (!$cacheFile || !is_file($cacheFile) || is_link($cacheFile)) return null;
+        $c = json_decode((string)@file_get_contents($cacheFile, false, null, 0, AUTOCOST_MANIFEST_MAX * 2), true);
+        return is_array($c) ? $c : null;
+    };
+    $cache = $read();
+    $now = time();
+    $okAt = (int)($cache['ok_at'] ?? 0); $tryAt = (int)($cache['try_at'] ?? 0);
+    $due = $now - $okAt > AUTOCOST_CACHE_SECONDS || (isset($_GET['refresh']) && $now - $okAt > 60);
+    if ($due && $now - $tryAt >= ($tryAt > $okAt ? AUTOCOST_RETRY_SECONDS : 60) && $cacheFile) {
+        $lock = @fopen($dir . '/version-check.lock', 'c');
+        $busy = true;
+        if ($lock && flock($lock, LOCK_EX | LOCK_NB)) {
+            $busy = false;          // only one request asks GitHub; the others use the saved answer
+            $cache = $read() ?? [];                               // another request may have just finished
+            $okAt = (int)($cache['ok_at'] ?? 0); $tryAt = (int)($cache['try_at'] ?? 0);
+            if ($now - $okAt > 60 && $now - $tryAt >= 60) {
+                $cache['try_at'] = $now;
+                $m = ac_manifest(ac_fetch('https://raw.githubusercontent.com/' . $repo . '/main/version.json'));
+                if ($m) { $cache['data'] = $m; $cache['ok_at'] = $now; }
+                ac_write_atomic($cacheFile, json_encode($cache, JSON_UNESCAPED_UNICODE));
+            }
+            flock($lock, LOCK_UN);
+        }
+        if ($lock) fclose($lock);
+    } elseif ($due && !$cacheFile) {
+        $m = ac_manifest(ac_fetch('https://raw.githubusercontent.com/' . $repo . '/main/version.json'));   // no private folder: no saving
+        if ($m) $cache = ['data' => $m, 'ok_at' => $now];
+    }
+    $remote = isset($cache['data']) ? ac_manifest(json_encode($cache['data'])) : null;
+    $checked = isset($cache['ok_at']) ? (int)$cache['ok_at'] : null;
+    if (!$remote) $remoteErr = !empty($busy) ? $T('Проверката тече – опреснете страницата след няколко секунди.', 'The check is running – reload the page in a few seconds.')
+                                       : $T('Няма връзка с GitHub в момента. Опитайте по-късно.', 'GitHub cannot be reached right now. Please try later.');
 }
 
-$newCode = $remote && isset($remote['plugin']) && version_compare((string)$remote['plugin'], AUTOCOST_CODE_VERSION, '>');
-$newDb   = $remote && isset($remote['database']) && ($dbVersion === null || strcmp((string)$remote['database'], (string)$dbVersion) > 0);
+$newCode = $remote && version_compare($remote['plugin'], AUTOCOST_CODE_VERSION, '>');
+$newDb   = $remote && ($dbVersion === null || strcmp($remote['database'], (string)$dbVersion) > 0);
 $page = 'https://github.com/' . $repo;
-$dl = $remote && !empty($remote['download']) && preg_match('~^https://github\.com/~', (string)$remote['download']) ? (string)$remote['download'] : $page . '/releases/latest';
-$notes = $remote ? (string)($remote['notes'][$bg ? 'bg' : 'en'] ?? $remote['notes']['en'] ?? '') : '';
+// the download link is built here from the repository and the checked version number – never taken from the file
+$dl = $remote ? $page . '/releases/tag/v' . $remote['plugin'] : $page . '/releases';
+$notes = $remote ? ($remote['notes'][$bg ? 'bg' : 'en'] ?: $remote['notes']['en']) : '';
 ?><!doctype html><html lang="<?= $bg ? 'bg' : 'en' ?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>AutoCost Plugin – <?= $T('версия', 'version') ?></title>
 <style>
@@ -103,6 +161,9 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px
 <?php else: ?><p><?= $T('Изтеглете изданието и качете всички файлове от папката autocost <b>без config.php</b>, за да запазите настройките си.', 'Download the release and upload all files of the autocost folder <b>except config.php</b>, so your settings are kept.') ?></p><?php endif; ?>
 <?php if ($notes !== ''): ?><p class="muted" style="margin-top:12px"><?= $T('Какво е ново', 'What is new') ?>:</p><pre><?= $h($notes) ?></pre><?php endif; ?>
 <p style="margin-top:16px"><a class="btn" href="<?= $h($dl) ?>" target="_blank" rel="noopener"><?= $T('Изтегли от GitHub', 'Download from GitHub') ?></a></p>
+<?php if (!empty($remote['sha256'])): ?><p class="muted" style="margin-top:12px"><?= $T('Контролни суми SHA-256 – сравнете ги с изтегления файл, преди да го качите:', 'SHA-256 checksums – compare them with the downloaded file before uploading it:') ?></p>
+<pre style="font:12px ui-monospace,monospace;overflow-wrap:anywhere"><?php foreach ($remote['sha256'] as $k => $x): ?><?= $h(['plugin' => 'autocost-plugin-' . $remote['plugin'] . '.zip', 'testsite' => 'autocost-plugin-' . $remote['plugin'] . '-testsite.zip', 'database' => 'data/autocost_web.sqlite'][$k]) ?>  <?= $h($x) ?>
+<?php endforeach; ?></pre><?php endif; ?>
 </section><?php endif; ?>
 
 <p><?php if ($repoOk): ?><a class="btn alt" href="?refresh=1<?= isset($_GET['lang']) ? '&amp;lang=' . ($bg ? 'bg' : 'en') : '' ?>"><?= $T('Провери отново', 'Check again') ?></a>
