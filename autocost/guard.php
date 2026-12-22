@@ -37,13 +37,16 @@ function ac_write_atomic(string $file, string $data): bool {
     return true;
 }
 
-// Rate limit per visitor: AUTOCOST_RATE_LIMIT = [requests per minute, requests per 5 seconds] (config.php; 0 = no limit).
-// Visitors are counted by a hash of their address, kept for a few minutes only. Answers 429 with Retry-After.
-// If the counter cannot be written (no writable folder, locked file) the request is served – the limit never breaks the site.
+// Rate limit: AUTOCOST_RATE_LIMIT = [per visitor per minute, per visitor per 5 seconds, all visitors together per minute]
+// (config.php; 0 = no limit for that part). Visitors are counted by a hash of their address, kept for a few minutes only.
+// Answers 429 with Retry-After.
+// When the counter is busy (many requests at the same moment – exactly when the limit matters) the request is refused
+// with 429 for a few seconds. Only when the limit cannot work at all (no writable folder, damaged counter file) the request
+// is served and the problem is written to the error log, so a broken counter never takes the calculator down.
 function ac_rate_limit(): void {
-    $lim = defined('AUTOCOST_RATE_LIMIT') && is_array(AUTOCOST_RATE_LIMIT) ? AUTOCOST_RATE_LIMIT : [120, 25];
-    $perMin = max(0, (int)($lim[0] ?? 0)); $per5 = max(0, (int)($lim[1] ?? 0));
-    if (!$perMin && !$per5) return;
+    $lim = defined('AUTOCOST_RATE_LIMIT') && is_array(AUTOCOST_RATE_LIMIT) ? AUTOCOST_RATE_LIMIT : [120, 25, 3000];
+    $perMin = max(0, (int)($lim[0] ?? 0)); $per5 = max(0, (int)($lim[1] ?? 0)); $all = max(0, (int)($lim[2] ?? ($perMin || $per5 ? 3000 : 0)));   // [0, 0] = off, as before
+    if (!$perMin && !$per5 && !$all) return;
     $dir = ac_private_dir();
     if ($dir === null) return;
     $now = time(); $wm = intdiv($now, 60); $w5 = intdiv($now, 5);
@@ -57,11 +60,17 @@ function ac_rate_limit(): void {
         $get = $db->prepare('SELECT n FROM hits WHERE k = ? AND w = ?');
         $up->execute(['m' . $who, $wm]); $get->execute(['m' . $who, $wm]); $nm = (int)$get->fetchColumn(); $get->closeCursor();
         $up->execute(['s' . $who, $w5]); $get->execute(['s' . $who, $w5]); $n5 = (int)$get->fetchColumn(); $get->closeCursor();
-        if (random_int(1, 100) === 1) $db->prepare("DELETE FROM hits WHERE (k LIKE 'm%' AND w < ?) OR (k LIKE 's%' AND w < ?)")->execute([$wm - 1, $w5 - 2]);
+        $up->execute(['g', $wm]); $get->execute(['g', $wm]); $ng = (int)$get->fetchColumn(); $get->closeCursor();
+        if (random_int(1, 100) === 1) $db->prepare("DELETE FROM hits WHERE (k LIKE 's%' AND w < ?) OR (k NOT LIKE 's%' AND w < ?)")->execute([$w5 - 2, $wm - 1]);
         $db->commit();
-    } catch (Throwable $e) { error_log('AutoCost rate limit: ' . $e->getMessage()); return; }
-    if (($perMin && $nm > $perMin) || ($per5 && $n5 > $per5)) {
-        $retry = ($perMin && $nm > $perMin) ? 60 - $now % 60 : 5 - $now % 5;
+    } catch (Throwable $e) {
+        error_log('AutoCost rate limit: ' . $e->getMessage());
+        $busy = $e instanceof PDOException && (in_array((int)($e->errorInfo[1] ?? 0), [5, 6], true) || stripos($e->getMessage(), 'locked') !== false || stripos($e->getMessage(), 'busy') !== false);
+        if (!$busy) return;                                   // counter unusable: serve, but it is in the error log
+        $nm = $ng = 0; $n5 = PHP_INT_MAX; $per5 = max($per5, 1); // counter overloaded: refuse for a few seconds
+    }
+    if (($perMin && $nm > $perMin) || ($per5 && $n5 > $per5) || ($all && $ng > $all)) {
+        $retry = (($perMin && $nm > $perMin) || ($all && $ng > $all)) ? 60 - $now % 60 : 5 - $now % 5;
         http_response_code(429);
         header('Retry-After: ' . max(1, $retry)); header('Cache-Control: no-store'); header('Content-Type: application/json; charset=utf-8');
         echo '{"error":"Too many requests"}';

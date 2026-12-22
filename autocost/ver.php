@@ -109,13 +109,14 @@ if ($repoOk) {
             flock($lock, LOCK_UN);
         }
         if ($lock) fclose($lock);
-    } elseif ($due && !$cacheFile) {
-        $m = ac_manifest(ac_fetch('https://raw.githubusercontent.com/' . $repo . '/main/version.json'));   // no private folder: no saving
-        if ($m) $cache = ['data' => $m, 'ok_at' => $now];
     }
+    // Without a writable private folder there is no saved answer and no lock, so GitHub is not asked at all
+    // (otherwise every visit of this page would send a request).
+    $noDir = $cacheFile === null;
     $remote = isset($cache['data']) ? ac_manifest(json_encode($cache['data'])) : null;
     $checked = isset($cache['ok_at']) ? (int)$cache['ok_at'] : null;
-    if (!$remote) $remoteErr = !empty($busy) ? $T('Проверката тече – опреснете страницата след няколко секунди.', 'The check is running – reload the page in a few seconds.')
+    if (!$remote && $noDir) $remoteErr = $T('Проверката не може да работи: PHP няма право да пише в autocost/data/ (нито във временната папка на сървъра).', 'The check cannot run: PHP may not write to autocost/data/ (nor to the server\'s temp folder).');
+    elseif (!$remote) $remoteErr = !empty($busy) ? $T('Проверката тече – опреснете страницата след няколко секунди.', 'The check is running – reload the page in a few seconds.')
                                        : $T('Няма връзка с GitHub в момента. Опитайте по-късно.', 'GitHub cannot be reached right now. Please try later.');
 }
 

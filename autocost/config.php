@@ -12,9 +12,10 @@ const AUTOCOST_PREVIEW = false;
 // list it here with its scheme, e.g. ['https://www.example.com']. Requests from any other website are refused.
 const AUTOCOST_ALLOW_ORIGINS = [];
 
-// Requests to the catalogue per visitor: [per minute, per 5 seconds]. A normal visit needs far less; above the limit the
-// API answers 429 for a moment. [0, 0] switches the limit off (e.g. when your server or CDN already limits requests).
-const AUTOCOST_RATE_LIMIT = [120, 25];
+// Requests to the catalogue: [per visitor per minute, per visitor per 5 seconds, all visitors together per minute].
+// A normal visit needs far less; above the limit the
+// API answers 429 for a moment. [0, 0, 0] switches the limit off (e.g. when your server or CDN already limits requests).
+const AUTOCOST_RATE_LIMIT = [120, 25, 3000];
 
 // Default values of the calculator for every visitor. Each one can also be set per page with a data-* attribute
 // (see readme.txt); a visitor's own changes are remembered in their browser.

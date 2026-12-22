@@ -81,7 +81,8 @@ attribution, so keep the "Sources & licences" link (`autocost/sources.php`) reac
   requests from other websites and opening it directly in the browser are refused. Another domain of yours can be
   allowed in `AUTOCOST_ALLOW_ORIGINS` (`config.php`).
 - Non-browser clients cannot be stopped completely, so every visitor has a request limit:
-  `AUTOCOST_RATE_LIMIT = [120, 25]` (per minute / per 5 seconds); above it the API answers `429`.
+  `AUTOCOST_RATE_LIMIT = [120, 25, 3000]` (per visitor per minute / per visitor per 5 seconds / all visitors per minute);
+  above it the API answers `429`.
 - The database is opened read-only and protected from download by `.htaccess` (Apache / LiteSpeed) and `web.config`
   (IIS). Safest: keep it outside the public folder and set `AUTOCOST_DB`. On **nginx** add
   `location ~ /autocost/(data/|common\.php|config\.php|guard\.php|version\.php|\.) { deny all; }` and check that

@@ -3,12 +3,12 @@
   "database": "2026.12.09",
   "released": "2026-12-22",
   "notes": {
-    "bg": "Версия за сигурност: лимит на заявките към API-то (429), по-строга проверка на параметрите и на произхода на заявките, базата се отваря само за четене, безопасна проверка за версии (една заявка, пауза при грешка, само официалното хранилище, SHA-256), по-безопасен код в браузъра. Номерът на версията е във version.php – при обновяване качете всичко без config.php. Базата е същата (2026.12.09).",
-    "en": "Security release: API rate limit (429), stricter checks of parameters and request origin, the database is opened read-only, a safe version check (one request, pause after errors, official repository only, SHA-256), safer browser code. The version number lives in version.php – when updating upload everything except config.php. The database is unchanged (2026.12.09)."
+    "bg": "Версия за сигурност: лимит на заявките към API-то (на посетител и общ, 429), по-строга проверка на параметрите и на произхода на заявките, базата се отваря само за четене, безопасна проверка за версии (една заявка, пауза при грешка, само официалното хранилище, SHA-256), по-безопасен код в браузъра. Номерът на версията е във version.php – при обновяване качете всичко без config.php. Базата е същата (2026.12.09).",
+    "en": "Security release: API rate limit (per visitor and overall, 429), stricter checks of parameters and request origin, the database is opened read-only, a safe version check (one request, pause after errors, official repository only, SHA-256), safer browser code. The version number lives in version.php – when updating upload everything except config.php. The database is unchanged (2026.12.09)."
   },
   "sha256": {
-    "plugin": "39e94f9ae6d86236199141c67e0b3c2f9c060c845b754c1ebb5c3044dccd7817",
-    "testsite": "cfc7edbe48c1c1a1a74989551251ad3a418fd19294752315dd04d3dac5f8fa1a",
+    "plugin": "7d4bb9f27608140e47e930b3cb57de82c4992eaf4fa5a2f99ff10d4a932351a6",
+    "testsite": "10c4d26b97b40c04cc8f3e6e732461aa3384d3425af5c94518d3bd34fca497b9",
     "database": "9ca504c0c50ebed2a707d36ed4ee3c6486faa10ebca9cf18fb9b5cc0a5022214"
   }
 }

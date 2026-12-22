@@ -13,7 +13,12 @@ $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
 $allowed = $origin !== '' && defined('AUTOCOST_ALLOW_ORIGINS') && is_array(AUTOCOST_ALLOW_ORIGINS) && in_array($origin, AUTOCOST_ALLOW_ORIGINS, true);
 // An Origin that is neither this site nor an allowed one is refused, also when the browser sends no Sec-Fetch headers.
 $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
-$sameOrigin = $origin !== '' && strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? '') . (($pt = parse_url($origin, PHP_URL_PORT)) ? ':' . $pt : '')) === $host;
+// Same origin = same scheme, host and port. The scheme of this request is compared when the server tells it.
+$scheme = !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off' ? 'https'
+        : (in_array(strtolower((string)($_SERVER['REQUEST_SCHEME'] ?? '')), ['http', 'https'], true) ? strtolower((string)$_SERVER['REQUEST_SCHEME']) : '');
+$oScheme = strtolower((string)(parse_url($origin, PHP_URL_SCHEME) ?? ''));
+$sameOrigin = $origin !== '' && ($scheme === '' || $oScheme === $scheme)
+    && strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? '') . (($pt = parse_url($origin, PHP_URL_PORT)) ? ':' . $pt : '')) === $host;
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($allowed) {
     header('Access-Control-Allow-Origin: ' . $origin);
@@ -39,6 +44,13 @@ try {
     if (!in_array($level, ['boot', 'sources', 'brand', 'model', 'year', 'variant', 'vehicle'], true)) bad();
     $ver = strParam('v');
     foreach (array_keys($_GET) as $k) if (!in_array($k, ['level', 'v', 'side', 'market', 'brand', 'model', 'year', 'id', '_'], true)) bad();
+    // every parameter is checked before the database is opened
+    $side = strParam('side', 'ice');
+    if (!in_array($side, ['ice', 'ev'], true)) bad();
+    $market = strParam('market', $side === 'ev' ? 'ALL' : 'EU');
+    if (!in_array($market, ['EU', 'NA', 'ASIA', 'OTHER', 'MULTI', 'ALL'], true)) bad();
+    $brand = intParam('brand'); $model = intParam('model'); $year = intParam('year'); $id = intParam('id');
+    if ($year !== null && ($year < 1900 || $year > 2100)) bad();
     $d = db();
     if ($ver !== null && $ver !== db_version()) {
         // The page was loaded with an older catalogue: refuse, so ids from different databases are never mixed.
@@ -58,12 +70,15 @@ try {
         if (!$hasCount) {
             $dir = ac_private_dir(); $cf = $dir ? $dir . '/source-counts-' . db_version() . '.json' : null;
             $counts = $cf && is_file($cf) && !is_link($cf) ? json_decode((string)file_get_contents($cf), true) : null;
+            $lk = $cf ? @fopen($dir . '/source-counts.lock', 'c') : false;
+            if (!is_array($counts) && $lk) { flock($lk, LOCK_EX); $counts = is_file($cf) ? json_decode((string)file_get_contents($cf), true) : null; }   // another request may have just counted
             if (!is_array($counts)) {
                 $counts = [];
                 $cnt = $d->prepare("SELECT COUNT(*) FROM vehicles WHERE (',' || source_codes || ',') LIKE ?");
                 foreach ($src as $r) { $cnt->execute(['%,' . $r['source_code'] . ',%']); $counts[$r['source_code']] = (int)$cnt->fetchColumn(); }
                 if ($cf) { foreach (glob($dir . '/source-counts-*.json') ?: [] as $old) @unlink($old); ac_write_atomic($cf, json_encode($counts)); }
             }
+            if ($lk) { flock($lk, LOCK_UN); fclose($lk); }
             foreach ($src as &$r) $r['vehicles'] = (int)($counts[$r['source_code']] ?? 0);
             unset($r);
         }
@@ -75,10 +90,6 @@ try {
         echo json_encode($src, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
     }
-    $side = strParam('side', 'ice');
-    if (!in_array($side, ['ice', 'ev'], true)) bad();
-    $market = strParam('market', $side === 'ev' ? 'ALL' : 'EU');
-    if (!in_array($market, ['EU', 'NA', 'ASIA', 'OTHER', 'MULTI', 'ALL'], true)) bad();
     $w = ['v.comparison_column = ?']; $a = [$side === 'ev' ? 'BEV' : 'ICE'];
     // A vehicle merged from several markets (market MULTI) is shown in every market whose official source contributed to it.
     $mkSrc = ['EU' => ['RDW', 'EEA_CO2', 'ADEME', 'VCA_UK'], 'NA' => ['EPA_FE', 'EPA_TCL', 'NRCAN']];
@@ -91,10 +102,9 @@ try {
         }
         $w[] = $cond;
     }
-    $brand = intParam('brand'); $model = intParam('model'); $year = intParam('year'); $id = intParam('id');
     if ($brand !== null) { $w[] = 'v.brand_id = ?'; $a[] = $brand; }
     if ($model !== null) { $w[] = 'v.model_id = ?'; $a[] = $model; }
-    if ($year !== null) { if ($year < 1900 || $year > 2100) bad(); $w[] = 'EXISTS (SELECT 1 FROM vehicle_years vy WHERE vy.vehicle_id = v.vehicle_id AND vy.year = ?)'; $a[] = $year; }
+    if ($year !== null) { $w[] = 'EXISTS (SELECT 1 FROM vehicle_years vy WHERE vy.vehicle_id = v.vehicle_id AND vy.year = ?)'; $a[] = $year; }
     if (!empty($GLOBALS['AUTOCOST_ED'])) $w[] = "NOT EXISTS (SELECT 1 FROM ed.cur hx WHERE hx.vehicle_uid = v.vehicle_uid AND hx.field = '_hidden' AND hx.value = '1')";
     $where = ' WHERE ' . implode(' AND ', $w);
     $labelSql = !empty($GLOBALS['AUTOCOST_ED']) ? "COALESCE((SELECT lx.value FROM ed.cur lx WHERE lx.vehicle_uid = v.vehicle_uid AND lx.field = 'web_label'), v.web_label)" : 'v.web_label';

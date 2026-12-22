@@ -94,7 +94,8 @@ Author: Ivaylo Petrov – https://ipetrov.eu/  ·  Licence: MIT (code); data: se
   API-то (api.php) е публичен каталог само за четене. Отговаря на страници от същия сайт: заявки от други
   сайтове и директно отваряне в браузъра се отказват. Друг ваш домейн се разрешава в AUTOCOST_ALLOW_ORIGINS.
   Програми (не браузъри) не могат да бъдат спрени напълно – затова има лимит на заявките на посетител:
-  AUTOCOST_RATE_LIMIT = [120, 25] (на минута / на 5 секунди) в config.php; над него API-то отговаря 429.
+  AUTOCOST_RATE_LIMIT = [120, 25, 3000] (на посетител на минута / на посетител за 5 секунди / общо на минута)
+  в config.php; над него API-то отговаря 429. [0, 0, 0] = без лимит.
   Лимитът и проверката за версии пазят малки служебни файлове в autocost/data/runtime/ (ако PHP може да пише
   там), иначе в отделна папка на тази инсталация във временната папка на сървъра.
   Проверка: https://вашият-сайт/autocost/data/autocost_web.sqlite трябва да дава 403 или 404.
@@ -188,7 +189,8 @@ SECURITY
   The API (api.php) is a public read-only catalogue. It answers pages of the same website: requests from other
   websites and opening it directly in the browser are refused. Another domain of yours can be allowed in
   AUTOCOST_ALLOW_ORIGINS. Programs (not browsers) cannot be stopped completely – so there is a per-visitor limit:
-  AUTOCOST_RATE_LIMIT = [120, 25] (per minute / per 5 seconds) in config.php; above it the API answers 429.
+  AUTOCOST_RATE_LIMIT = [120, 25, 3000] (per visitor per minute / per visitor per 5 seconds / all visitors per minute)
+  in config.php; above it the API answers 429. [0, 0, 0] = no limit.
   The limit and the version check keep small runtime files in autocost/data/runtime/ (when PHP may write there),
   otherwise in a folder of this installation in the server's temp folder.
   Check: https://your-site/autocost/data/autocost_web.sqlite must give 403 or 404.
